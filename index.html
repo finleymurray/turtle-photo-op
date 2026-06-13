@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Turtle Sculptures — 3D Viewer</title>
+<script type="module" src="https://cdn.jsdelivr.net/npm/@google/model-viewer@3.5.0/dist/model-viewer.min.js"></script>
+<style>
+  :root{
+    --bg:#121316; --bar:#0b0c0e; --line:#26282d; --stage:#ffffff; --divider:#ececec;
+    --txt:#e7e8ea; --muted:#9a9ca1; --hi:#f4f5f7;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--txt);background:var(--bg);overflow:hidden}
+  body{display:flex;flex-direction:column}
+
+  /* slim dark top bar — tabs only, no logo */
+  header{flex:0 0 auto;background:var(--bar);border-bottom:1px solid var(--line);
+    display:flex;justify-content:center;padding:11px 16px}
+  .tabs{display:flex;gap:6px}
+  .tabs button{cursor:pointer;border:1px solid var(--line);background:transparent;color:var(--muted);
+    font-weight:600;font-size:13px;letter-spacing:.2px;padding:8px 17px;border-radius:999px;transition:.15s}
+  .tabs button:hover{color:var(--hi);border-color:#3a3d44}
+  .tabs button.on{background:#23262b;color:#fff;border-color:#3a3d44}
+
+  /* white stage */
+  main{flex:1 1 auto;min-height:0;padding:16px;display:flex}
+  .stage{flex:1;position:relative;border-radius:14px;overflow:hidden;background:var(--stage);
+    box-shadow:0 1px 0 #000 inset, 0 18px 40px rgba(0,0,0,.35)}
+  .layer{position:absolute;inset:0;display:flex}
+  .layer.pair .cell{flex:1;position:relative}
+  .layer.pair .cell:first-child{border-right:1px solid var(--divider)}
+
+  model-viewer{width:100%;height:100%;background:transparent;--poster-color:transparent}
+
+  /* drag hint */
+  .hint{position:absolute;left:50%;bottom:74px;transform:translateX(-50%);z-index:6;
+    font-size:13px;font-weight:600;letter-spacing:.3px;color:#3b3d42;background:#ffffffd9;
+    border:1px solid #e3e3e3;padding:8px 16px;border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,.10);
+    transition:opacity .7s ease;pointer-events:none}
+  .hint.hide{opacity:0}
+
+  /* minimal floating toolbar */
+  .toolbar{position:absolute;left:50%;bottom:26px;transform:translateX(-50%);z-index:7;display:flex;gap:6px;
+    background:#16181bdd;backdrop-filter:blur(10px);border:1px solid #34373d;border-radius:999px;padding:5px}
+  .toolbar button{cursor:pointer;border:0;background:transparent;color:#d4d6da;font-weight:600;font-size:12.5px;
+    padding:8px 14px;border-radius:999px;display:flex;align-items:center;gap:6px;transition:.15s;white-space:nowrap}
+  .toolbar button:hover{background:#2a2d33;color:#fff}
+  .toolbar button.on{background:#34373d;color:#fff}
+  .toolbar .ico{font-size:13px;line-height:1}
+</style>
+</head>
+<body>
+
+<header>
+  <nav class="tabs">
+    <button id="tab-both" class="on" onclick="setView('both')">Both</button>
+    <button id="tab-green" onclick="setView('green')">Tourist</button>
+    <button id="tab-yellow" onclick="setView('yellow')">Snorkeller</button>
+  </nav>
+</header>
+
+<main>
+  <section class="stage" id="stage">
+    <div class="hint" id="hint">Drag to rotate · scroll to zoom</div>
+    <div class="toolbar">
+      <button id="spin" class="on" onclick="toggleSpin()"><span class="ico" id="spinIco">⏸</span><span id="spinTxt">Rotating</span></button>
+      <button onclick="resetView()"><span class="ico">⟲</span>Reset</button>
+      <button id="arBtn" onclick="enterAR()" style="display:none"><span class="ico">▣</span>View in space</button>
+    </div>
+  </section>
+</main>
+
+<script>
+const MODELS={
+  green:{src:'models/green-turtle.glb', label:'Tourist turtle'},
+  yellow:{src:'models/yellow-turtle.glb', label:'Snorkeller turtle'},
+};
+
+const stage=document.getElementById('stage');
+const hint=document.getElementById('hint');
+let view='both', spinning=true;
+
+function makeViewer(key){
+  const v=document.createElement('model-viewer');
+  const a={src:MODELS[key].src, alt:MODELS[key].label+' sculpture',
+    'camera-controls':'', 'touch-action':'pan-y', 'interaction-prompt':'none',
+    'shadow-intensity':'1', 'shadow-softness':'0.85', 'environment-image':'neutral', 'exposure':'1',
+    'auto-rotate':'', 'auto-rotate-delay':'0', 'rotation-per-second':'24deg',
+    'ar':'', 'ar-modes':'webxr scene-viewer quick-look'};
+  for(const k in a) v.setAttribute(k,a[k]);
+  return v;
+}
+const VIEWERS={ green:makeViewer('green'), yellow:makeViewer('yellow') };
+
+function el(t,c){const e=document.createElement(t);if(c)e.className=c;return e;}
+
+function setView(v){
+  view=v;
+  ['both','green','yellow'].forEach(k=>document.getElementById('tab-'+k).classList.toggle('on',k===v));
+
+  Object.values(VIEWERS).forEach(mv=>{ if(mv.parentNode) mv.parentNode.removeChild(mv); });
+  [...stage.querySelectorAll('.layer')].forEach(n=>n.remove());
+
+  const box=el('div','layer '+(v==='both'?'pair':'single'));
+  if(v==='both'){
+    const c1=el('div','cell'); c1.appendChild(VIEWERS.green);
+    const c2=el('div','cell'); c2.appendChild(VIEWERS.yellow);
+    box.appendChild(c1); box.appendChild(c2);
+  }else{
+    box.appendChild(VIEWERS[v]);
+  }
+  stage.insertBefore(box, stage.firstChild);
+
+  resetView();
+  applySpin();
+  document.getElementById('arBtn').style.display = (v!=='both') ? 'flex' : 'none';
+}
+
+function eachViewer(fn){ stage.querySelectorAll('model-viewer').forEach(fn); }
+
+function resetView(){ eachViewer(v=>{
+  v.cameraOrbit = view==='both' ? '-22deg 80deg auto' : '0deg 80deg auto';
+  v.fieldOfView = view==='both' ? '34deg' : '36deg';
+  v.resetTurntableRotation && v.resetTurntableRotation();
+}); }
+
+function toggleSpin(){ spinning=!spinning; applySpin(); }
+function applySpin(){
+  const b=document.getElementById('spin');
+  b.classList.toggle('on',spinning);
+  document.getElementById('spinIco').textContent = spinning ? '⏸' : '▶';
+  document.getElementById('spinTxt').textContent = spinning ? 'Rotating' : 'Rotate';
+  eachViewer(v=>{ spinning ? v.setAttribute('auto-rotate','') : v.removeAttribute('auto-rotate'); });
+}
+
+function enterAR(){ const v=stage.querySelector('model-viewer'); v && v.activateAR && v.activateAR(); }
+
+// drag hint — fades after a few seconds, or on first interaction
+let hideT=setTimeout(()=>hint.classList.add('hide'), 4500);
+stage.addEventListener('pointerdown',()=>{ hint.classList.add('hide'); clearTimeout(hideT); });
+
+setView('both');
+</script>
+</body>
+</html>
